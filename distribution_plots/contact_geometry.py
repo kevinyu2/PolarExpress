@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 from shapely import intersects_xy, line_merge, make_valid, union_all
 from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import substring
 from shapely.strtree import STRtree
 
 
@@ -26,10 +27,32 @@ def iter_parts(geometry, kind):
             yield from iter_parts(part, kind)
 
 
-def contact_arcs(boundary, partner_boundary, distance):
-    nearby = boundary.intersection(partner_boundary.buffer(distance))
-    lines = list(iter_parts(nearby, "LineString"))
-    return list(iter_parts(line_merge(union_all(lines)), "LineString"))
+def merged_lines(geometry):
+    lines = list(iter_parts(geometry, "LineString"))
+    return iter_parts(line_merge(union_all(lines)), "LineString")
+
+
+def contact_arcs(boundary, partner_boundary, distance, split_distance, min_length):
+    """Join close stretches across shallow gaps and trim the unseeded ends."""
+    close_buffer = partner_boundary.buffer(distance)
+    if split_distance == distance:
+        return [arc for arc in merged_lines(boundary.intersection(close_buffer))
+                if arc.length >= min_length]
+
+    arcs = []
+    for span in merged_lines(boundary.intersection(partner_boundary.buffer(split_distance))):
+        close = list(merged_lines(span.intersection(close_buffer)))
+        if not close or sum(arc.length for arc in close) < min_length:
+            continue
+        if len(close) == 1:
+            arcs.append(close[0])
+        elif span.is_ring:
+            # Every gap on this closed perimeter qualifies for bridging.
+            arcs.append(span)
+        else:
+            ends = [span.project(Point(arc.coords[index])) for arc in close for index in (0, -1)]
+            arcs.append(substring(span, min(ends), max(ends)))
+    return arcs
 
 
 def contact_cone(cell, center, arc):
@@ -92,7 +115,7 @@ def contact_side(cell_id, nucleus, arc, cone):
     return ContactSide(cell_id, np.asarray(inner_edge), outer_edge, shell, cone)
 
 
-def find_contacts(cells, nuclei, labels, label_pairs, distance=1.0, min_length=1.0):
+def find_contacts(cells, nuclei, labels, label_pairs, distance=2.0, split_distance=3.0, min_length=1.0):
     """Return paired regions and contact footprints grouped by cell and partner label."""
     cell_ids = sorted(cells)
     outlines = [union_all([part.boundary for part in iter_parts(cells[cell_id], "Polygon")])
@@ -110,10 +133,8 @@ def find_contacts(cells, nuclei, labels, label_pairs, distance=1.0, min_length=1
             if pair not in label_pairs:
                 continue
 
-            a_arcs = contact_arcs(boundary, outlines[right], distance)
-            b_arcs = contact_arcs(outlines[right], boundary, distance)
-            a_arcs = [arc for arc in a_arcs if arc.length >= min_length]
-            b_arcs = [arc for arc in b_arcs if arc.length >= min_length]
+            a_arcs = contact_arcs(boundary, outlines[right], distance, split_distance, min_length)
+            b_arcs = contact_arcs(outlines[right], boundary, distance, split_distance, min_length)
             a_cones = [contact_cone(cells[a], centers[a], arc) if a in centers else None for arc in a_arcs]
             b_cones = [contact_cone(cells[b], centers[b], arc) if b in centers else None for arc in b_arcs]
             for cell_id, partner, cones in ((a, b, a_cones), (b, a, b_cones)):

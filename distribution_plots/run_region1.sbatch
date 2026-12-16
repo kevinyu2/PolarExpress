@@ -20,6 +20,7 @@ Submit one plot per cluster pair and gene (Neat1, Prf1, Gzmb):
 
 Replace the example pairs with values from --list-labels. Activate your Python
 environment before submission, or set PYTHON_BIN to its Python executable.
+Set CONTACT_DISTANCE_UM and SPLIT_DISTANCE_UM to override the 2 and 3 µm thresholds.
 HELP
     exit 0
 fi
@@ -80,4 +81,5 @@ fi
 
 echo "Writing plots to $output_dir"
 exec "$python_bin" -u "$repo/distribution_plots/plot_distributions.py" \
-    "$xenium" "$output_dir/requests.csv" --output-dir "$output_dir"
+    "$xenium" "$output_dir/requests.csv" --output-dir "$output_dir" \
+    --contact-distance "${CONTACT_DISTANCE_UM:-2}" --split-distance "${SPLIT_DISTANCE_UM:-3}"

@@ -22,7 +22,9 @@ The two sides of a mixed-label plot share the contact at the center of the x-axi
 
 ## Contact and ring geometry
 
-Reconstruct the XY boundaries from the instance masks in `cells.zarr.zip` and use its transform to convert pixels to micrometers. A contact arc is a connected part of a cell perimeter within 1 µm of the partner's perimeter. Keep disconnected arcs separate and require at least 1 µm of arc on each side. Plot only arcs that can be matched uniquely to an opposite arc. See the [10x Xenium Zarr format](https://www.10xgenomics.com/support/software/xenium-onboard-analysis/3.2/advanced/xoa-output-zarr).
+Reconstruct the XY boundaries from the instance masks in `cells.zarr.zip` and use its transform to convert pixels to micrometers. Start with stretches of each perimeter within 2 µm of the partner's perimeter. Join them across a gap when the perimeter separation stays at or below 3 µm throughout that gap. Each merged arc must contain at least 1 µm of perimeter within the 2 µm threshold on each side. Plot only arcs that can be matched uniquely to an opposite arc. See the [10x Xenium Zarr format](https://www.10xgenomics.com/support/software/xenium-onboard-analysis/3.2/advanced/xoa-output-zarr).
+
+Use `--contact-distance` and `--split-distance` to change the two thresholds. For `run_region1.sbatch`, set `CONTACT_DISTANCE_UM` and `SPLIT_DISTANCE_UM` in the shell before submission.
 
 Use the area centroid of the nucleus mask to define the ray directions. For a given ray, let `n` be its exit point on the nuclear mask and `b` its matching point on the contact arc. With `K` rings, the edge at depth `k/K` is `n + (k/K)(b - n)`. Connect these interpolated points across the contact arc, clip to the mask, and use the area between successive edges as the band. The outer band ends at the actual contact arc. The geometry rejects cones with ambiguous perimeter crossings and masks whose nuclear centroid falls outside the nucleus or cell.
 

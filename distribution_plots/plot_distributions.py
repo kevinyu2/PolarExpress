@@ -145,11 +145,17 @@ def main():
     parser.add_argument("--label-column", default="cell_type", help="Column in the custom label CSV")
     parser.add_argument("--rings", type=int, default=20)
     parser.add_argument("--min-qv", type=float, default=20, help="Minimum transcript QV (default: 20)")
+    parser.add_argument("--contact-distance", type=float, default=2,
+                        help="Border proximity in micrometers (default: 2)")
+    parser.add_argument("--split-distance", type=float, default=3,
+                        help="Split a contact when the perimeter gap exceeds this many micrometers (default: 3)")
     args = parser.parse_args()
     if args.rings <= 0:
         parser.error("--rings must be positive")
     if not np.isfinite(args.min_qv):
         parser.error("--min-qv must be finite")
+    if not (0 < args.contact_distance <= args.split_distance < np.inf):
+        parser.error("require 0 < --contact-distance <= --split-distance, both finite")
 
     requests = read_requests(args.requests)
     labels, label_path = read_labels(args.xenium_folder, args.labels, args.label_column)
@@ -170,7 +176,9 @@ def main():
     cells, nuclei = read_masks(args.xenium_folder, cell_ids)
     pairs = {frozenset(request[:2]) for request in requests}
     print(f"Finding contacts from {len(cells)} masks and {len(nuclei)} nuclei", flush=True)
-    contacts, exclusions = find_contacts(cells, nuclei, labels, pairs)
+    print(f"Border proximity {args.contact_distance:g} µm, split above {args.split_distance:g} µm", flush=True)
+    contacts, exclusions = find_contacts(cells, nuclei, labels, pairs,
+                                         distance=args.contact_distance, split_distance=args.split_distance)
     scored_ids = sorted({side.cell_id for pairs in contacts.values() for pair in pairs for side in pair})
     passing, transcripts = ({}, {})
     if scored_ids:
