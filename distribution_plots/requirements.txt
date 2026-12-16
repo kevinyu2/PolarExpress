@@ -1,0 +1,7 @@
+affine>=2.3,<3
+matplotlib>=3.7
+numpy>=1.26
+pyarrow>=11
+rasterio>=1.4,<2
+shapely>=2.1,<3
+zarr>=3,<4

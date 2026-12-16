@@ -1,0 +1,15 @@
+Git and repository rules
+- Never create Git commits.
+- Never push to any remote.
+- Never stage changes using git add.
+- Never create or merge pull requests.
+- Never switch or create branches without my explicit permission.
+- Leave all changes unstaged in the working directory.
+- You may inspect Git history and diffs.
+- You may edit source files and run tests.
+- Summarize all changes and test results after completing a task.
+- All staging, committing, and pushing are performed by me.
+- If you build something not asked for my initial instructions, please ask me first BEFORE building. 
+- DO NOT modify methods or fill in methodological details without permission.
+- You are meant to help implement ideas and discuss ideas. Do not conduct experiments without permission.
+- yayy excited to work with you
