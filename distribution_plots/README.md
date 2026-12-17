@@ -13,12 +13,12 @@ label_a,label_b,gene
 ```bash
 python distribution_plots/plot_distributions.py \
   /path/to/output-XETG00151__0068301__Region_1__20251031__184828 \
-  /path/to/requests.csv --output-dir /path/to/plots --rings 20
+  /path/to/requests.csv --output-dir /path/to/plots
 ```
 
 By default the labels are the cluster numbers in `analysis/clustering/gene_expression_graphclust/clusters.csv` (or `graphclust/clusters.csv` on older outputs). Xenium produces these clusters during onboard analysis. To use annotated cell types, pass `--labels cell_types.csv` with `cell_id` and `cell_type` columns. `--label-column` selects a different label column. See the [10x Xenium output documentation](https://www.10xgenomics.com/support/software/xenium-onboard-analysis/latest/analysis/xoa-output-understanding-outputs).
 
-The two sides of a mixed-label plot share the contact at the center of the x-axis. A same-label plot pools both contact sides and runs from the nuclear edge to the cell boundary. Within each band, a dot represents one side of one contiguous contact. The horizontal spread helps expose overlapping dots. Its vertical position is the normalized transcript abundance. Each focal contact side also contributes a diamond for its outside comparison, plotted with the same normalization as its ring dots.
+The two sides of a mixed-label plot share the contact at the center of the x-axis. A same-label plot pools both contact sides and runs from the nuclear edge to the cell boundary. There are 10 bands per side by default. Within each band, a dot represents one side of one contiguous contact. The horizontal spread helps expose overlapping dots. Its vertical position is the gene's frequency among transcripts in that band. Each focal contact side also contributes a diamond for the frequency in its outside comparison region.
 
 ## Contact and ring geometry
 
@@ -30,12 +30,12 @@ Use the area centroid of the nucleus mask to define the ray directions. For a gi
 
 ## Transcript abundance
 
-For a focal contact, the outside region is the cell area outside the nuclear mask and all contact cones facing the partner label. Areas facing other labels can be part of the outside region. Remove any overlap with the other same-partner-label cones from the focal cone as well. The union of the remaining focal cone and the outside region is the normalization region `E`. A cell side is omitted when either region has effectively zero area or when `E` has no eligible transcripts.
+For a focal contact, the outside region is the cell area outside the nuclear mask and all contact cones facing the partner label. Areas facing other labels can be part of the outside region. Remove any overlap with the other same-partner-label cones from the focal cone as well. A cell side is omitted when either region has effectively zero area or when both regions together have no eligible transcripts.
 
-For gene `g`, let `N_g(R)` count its transcripts in ring or outside region `R`. Let `N(E)` be the total of all gene transcripts in `E`, and let `A` denote area. Each score is
+For gene `g`, let `N_g(R)` count its transcripts in ring or outside region `R`, and let `N(R)` count all gene transcripts in that same region. Each score is
 
 ```text
-score(R, g) = [N_g(R) / N(E)] / [A(R) / A(E)]
+frequency(R, g) = N_g(R) / N(R)
 ```
 
-Use Xenium's transcript-to-cell assignments and XY positions. Apply the same gene-only and QV ≥ 20 filters to numerator and denominator. Ring and outside scores for a focal contact have the same denominator, so their ratio is the ratio of the gene's per-area density in those regions.
+Use Xenium's transcript-to-cell assignments and XY positions. Apply the same gene-only and QV ≥ 20 filters to numerator and denominator. Regions with no eligible transcripts are blank. A zero means the region contains other transcripts but none for the requested gene.

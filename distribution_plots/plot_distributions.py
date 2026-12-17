@@ -11,7 +11,7 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.ticker import MaxNLocator
+from matplotlib.ticker import MaxNLocator, PercentFormatter
 from shapely import intersects_xy, union_all
 
 from contact_geometry import find_contacts, radial_bands, scores
@@ -54,9 +54,9 @@ def scatter_dots(ax, x, values, upper, color, width, marker="o"):
 def plot_request(path, request, series, rings):
     a, b, gene = request
     same_label = a == b
-    upper = max(1.1, max((value for _, _, rows, baseline in series
-                          for value in np.append(np.ravel(rows), baseline)
-                          if np.isfinite(value)), default=0)) * 1.05
+    upper = max(0.05, max((value for _, _, rows, baseline in series
+                           for value in np.append(np.ravel(rows), baseline)
+                           if np.isfinite(value)), default=0)) * 1.05
     fig, ax = plt.subplots(figsize=(10 if same_label else 15, 5.2), layout="constrained")
     colors = ("#225ea8", "#cb4b24")
     centers = np.arange(rings) + 0.5
@@ -70,7 +70,6 @@ def plot_request(path, request, series, rings):
         ax.scatter([], [], color=colors[index], s=22,
                    label=f"{label} · contact sides ({len(rows)})")
 
-    ax.axhline(1, color="#6b7280", lw=1, ls="--", zorder=0)
     contact_position = rings if same_label else 0
     ax.axvline(contact_position, color="#6b7280", lw=1, zorder=0)
     if same_label:
@@ -84,7 +83,8 @@ def plot_request(path, request, series, rings):
     ax.set_xticks(ticks, tick_labels)
     ax.set_ylim(-upper * 0.015, upper)
     ax.yaxis.set_major_locator(MaxNLocator(6))
-    ax.set_ylabel("Transcript fraction ÷ area fraction")
+    ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
+    ax.set_ylabel("Gene frequency among transcripts")
     ax.set_title(f"{a} ↔ {b}   |   {gene}")
     ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.05))
     if not any(rows for _, _, rows, _ in series):
@@ -123,12 +123,12 @@ def collect_scores(request, contacts, exclusions, labels, cells, nuclei, passing
                 continue
             eligible = outside.union(focal)
             excluded = nuclei[cell_id].union(competing)
-            total = len(points_in_region(passing.get(cell_id, ()), eligible, excluded))
-            if total == 0:
+            all_xy = points_in_region(passing.get(cell_id, ()), eligible, excluded)
+            if not len(all_xy):
                 continue
             coordinates = points_in_region(transcripts.get((cell_id, gene), ()), eligible, excluded)
             bands = [band.intersection(focal) for band in radial_bands(side, rings)]
-            values = list(scores([*bands, outside], coordinates, eligible.area, total))
+            values = list(scores([*bands, outside], coordinates, all_xy))
             rows, baseline = series[label]
             rows.append(values[:-1])
             baseline.append(values[-1])
@@ -143,7 +143,7 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--labels", type=Path, help="Custom CSV with cell_id and a label column")
     parser.add_argument("--label-column", default="cell_type", help="Column in the custom label CSV")
-    parser.add_argument("--rings", type=int, default=20)
+    parser.add_argument("--rings", type=int, default=10, help="Bands per cell side (default: 10)")
     parser.add_argument("--min-qv", type=float, default=20, help="Minimum transcript QV (default: 20)")
     parser.add_argument("--contact-distance", type=float, default=2,
                         help="Border proximity in micrometers (default: 2)")

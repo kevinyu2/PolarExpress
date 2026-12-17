@@ -166,13 +166,15 @@ def radial_bands(side, count):
         inner = outer
 
 
-def scores(regions, coordinates, eligible_area, transcript_total):
-    """Count a transcript on a shared band boundary in the inner band once."""
-    coordinates = np.asarray(coordinates, dtype=float).reshape(-1, 2)
+def scores(regions, gene_xy, all_xy):
+    """Count each transcript on a shared band boundary in the inner band once."""
     for region in regions:
-        if region.area <= 0 or transcript_total <= 0:
+        if region.area <= 0:
             yield np.nan
             continue
-        hit = intersects_xy(region, coordinates[:, 0], coordinates[:, 1])
-        yield (hit.sum() / transcript_total) / (region.area / eligible_area)
-        coordinates = coordinates[~hit]
+        gene_hits = intersects_xy(region, gene_xy[:, 0], gene_xy[:, 1])
+        all_hits = intersects_xy(region, all_xy[:, 0], all_xy[:, 1])
+        total = all_hits.sum()
+        yield gene_hits.sum() / total if total else np.nan
+        gene_xy = gene_xy[~gene_hits]
+        all_xy = all_xy[~all_hits]
