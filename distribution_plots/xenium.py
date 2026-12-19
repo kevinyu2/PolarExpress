@@ -73,11 +73,12 @@ def cell_id_string(prefix, suffix):
     return f"{int(prefix):08x}".translate(alphabet) + f"-{suffix}"
 
 
-def read_masks(folder, selected_ids):
+def read_masks(folder, selected_ids, *, include_nuclei=True):
     with ZipStore(folder / "cells.zarr.zip", mode="r") as store:
         root = zarr.open_group(store=store, mode="r")
         cell_ids = [cell_id_string(prefix, suffix) for prefix, suffix in root["cell_id"][:]]
-        selected = {i for i, cell_id in enumerate(cell_ids) if cell_id in selected_ids}
+        selected = (range(len(cell_ids)) if selected_ids is None else
+                    {i for i, cell_id in enumerate(cell_ids) if cell_id in selected_ids})
         if not selected:
             raise ValueError("No selected cell IDs match the Xenium mask archive.")
 
@@ -89,10 +90,12 @@ def read_masks(folder, selected_ids):
         cell_masks = mask_shapes(root["masks/1"], {i + 1 for i in selected}, transform)
 
         # Nuclear instance labels and cell indices can differ for multinucleated cells.
-        nucleus_indices = root["polygon_sets/0/cell_index"][:]
-        owners = {i + 1: int(owner) for i, owner in enumerate(nucleus_indices)
-                  if owner in selected}
-        nucleus_masks = mask_shapes(root["masks/0"], owners, transform)
+        owners, nucleus_masks = {}, {}
+        if include_nuclei:
+            nucleus_indices = root["polygon_sets/0/cell_index"][:]
+            owners = {i + 1: int(owner) for i, owner in enumerate(nucleus_indices)
+                      if owner in selected}
+            nucleus_masks = mask_shapes(root["masks/0"], owners, transform)
 
     nuclei_by_cell = defaultdict(list)
     for instance, geometry in nucleus_masks.items():

@@ -1,0 +1,26 @@
+# Simple directional permutation test
+
+Run from the PolarExpress checkout with the `polarexpress` environment active. The model uses the plotting dependencies and SciPy. Install missing dependencies with `python -m pip install -r distribution_plots/requirements.txt scipy`. To run the permutations on a GPU, use `--device gpu` with a CuPy installation compatible with the node's CUDA runtime. The default `--device auto` uses CPU if CuPy or a CUDA device is unavailable.
+
+```bash
+python models/simple_permutation/run.py /path/to/xenium-output \
+  --output-dir /path/to/permutation-results \
+  --permutations 1000 --boundary-exclusion-um 0
+```
+
+Labels default to the Xenium graph clusters. Pass `--labels labels.csv` for a CSV with `cell_id` and `cell_type` columns. Use `--label-column` for a different column name.
+
+## Boundary assignment
+
+The model reconstructs the cell perimeters from the original Xenium masks. A boundary section starts with stretches within 2 µm of a neighbor. Stretches are joined across gaps where separation stays at or below 3 µm. Contested sections go to the nearest neighbor, regardless of its label. Ties between competing neighbors are open. The code locates changes in ownership along contested arcs to within 0.02 µm of perimeter length. After resolving ownership, each contact needs at least 1 µm of arc within the 2 µm threshold. Every remaining contiguous stretch is a separate open region. A contact to an unannotated cell stays a separate region and can be shuffled as a non-target region.
+
+Each gene transcript is assigned to the nearest section of its own cell perimeter in XY. Ties between transcript positions and two section boundaries use the first section in perimeter order. The model uses native Xenium transcript-to-cell assignments, excludes coordinates outside the assigned mask, and defaults to QV ≥ 20. Set `--boundary-exclusion-um X` to remove transcripts less than `X` µm from the cell perimeter before counting. The default of `0` retains transcripts on the perimeter. Counts use one sparse row per region and a single stratum per cell.
+
+## Test and outputs
+
+For each ordered `A → B`, including `A → A`, a cell of type `A` is eligible if it has at least one `B` region and at least one other region. Open regions and zero-transcript regions take part in the permutation. Within cell `i`, the expected count for gene `g` is `all copies of g in i × fraction of all transcripts in i facing B`. The pooled enrichment is the sum of observed counts divided by the sum of those within-cell expectations. Cells with zero eligible transcripts contribute zero observed and expected counts.
+
+Each draw selects the same number of target regions in each cell uniformly without replacement. The test recomputes observed minus expected and uses two-sided Monte Carlo p-values with a plus-one correction. Benjamini–Hochberg covers every gene for every ordered pair with eligible cells. The defaults are 1,000 draws, seed 0, and `q ≤ 0.05`. With 1,000 draws the smallest attainable p-value is `1/1001`.
+
+- `significant_triplets.csv` contains the focal label, neighbor label, gene, eligible-cell count, observed and expected counts, enrichment, p-value, q-value, and permutation z-score.
+- `significant_triplet_cells.csv` contains each significant triplet and every eligible focal cell, with its observed and expected counts and enrichment. `cell_id` is the native Xenium barcode within the input region and can be joined to `cells.parquet` or the original label CSV. Enrichment is blank when expected is zero. A z-score is blank when the permutation variance is zero.
