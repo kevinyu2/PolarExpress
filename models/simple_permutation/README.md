@@ -1,6 +1,6 @@
 # Simple directional permutation test
 
-Run from the PolarExpress checkout with the `polarexpress` environment active. The model uses the plotting dependencies and SciPy. Install missing dependencies with `python -m pip install -r distribution_plots/requirements.txt scipy`. To run the permutations on a GPU, use `--device gpu` with a CuPy installation compatible with the node's CUDA runtime. The default `--device auto` uses CPU if CuPy or a CUDA device is unavailable.
+Run from the PolarExpress checkout with the `polarexpress` environment active. The model uses the plotting dependencies and SciPy. Install missing dependencies with `python -m pip install -r distribution_plots/requirements.txt scipy`. To run the permutations on a GPU, use `--device gpu` with CuPy and a CUDA runtime compatible with the GPU node's NVIDIA driver. The program checks GPU initialization before loading Xenium files. The default `--device auto` uses CPU if that check fails.
 
 ```bash
 python models/simple_permutation/run.py /path/to/xenium-output \
@@ -34,6 +34,19 @@ Labels default to the Xenium graph clusters. Pass `--labels labels.csv` for a CS
 The model reconstructs the cell perimeters from the original Xenium masks. A boundary section starts with stretches within 2 µm of a neighbor. Stretches are joined across gaps where separation stays at or below 3 µm. Contested sections go to the nearest neighbor, regardless of its label. Ties between competing neighbors are open. The code locates changes in ownership along contested arcs to within 0.02 µm of perimeter length. After resolving ownership, each contact needs at least 1 µm of arc within the 2 µm threshold. Every remaining contiguous stretch is a separate open region. A contact to an unannotated cell stays a separate region and can be shuffled as a non-target region.
 
 Each gene transcript is assigned to the nearest section of its own cell perimeter in XY. Ties between transcript positions and two section boundaries use the first section in perimeter order. The model uses native Xenium transcript-to-cell assignments, excludes coordinates outside the assigned mask, and defaults to QV ≥ 20. Set `--boundary-exclusion-um X` to remove transcripts less than `X` µm from the cell perimeter before counting. The default of `0` retains transcripts on the perimeter. Counts use one sparse row per region and a single stratum per cell.
+
+## Inspect individual cells
+
+Use a native Xenium barcode from `cells.parquet`, Explorer, or `significant_triplet_cells.csv` in the same region. Repeat `--cell-id` to inspect several cells in one pass.
+
+```bash
+python models/simple_permutation/inspect_boundaries.py /path/to/xenium-output \
+  --cell-id YOUR_XENIUM_BARCODE --output-dir boundary_checks --explorer
+```
+
+The command reads the original masks to find potential neighbors, then builds sections only for the chosen cells. It skips transcript counting and testing. Each PNG shows the model's perimeter stretches, dashed open stretches, neighbor outlines in gray, and the nearest-section assignment sampled on a display grid. The legend gives neighbor labels, cell IDs, and arc lengths. The shading is a visualization of how transcripts would be assigned. The statistical model uses the original transcript coordinates.
+
+With `--explorer`, the script also writes GeoJSON polygons from the display grid in stitched morphology image pixels. In Xenium Explorer v4.1 or later, open the same experiment, choose **Annotations → Import**, select the `.geojson` file, and align it to the **Xenium In Situ morphology image**.
 
 ## Test and outputs
 

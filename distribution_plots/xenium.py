@@ -73,6 +73,14 @@ def cell_id_string(prefix, suffix):
     return f"{int(prefix):08x}".translate(alphabet) + f"-{suffix}"
 
 
+def physical_to_mask_transform(root):
+    matrix = np.asarray(root["masks/homogeneous_transform"][:], dtype=float)
+    if matrix.shape != (4, 4) or not np.allclose(matrix[3], [0, 0, 0, 1]):
+        raise ValueError("Expected a 4×4 affine physical-to-pixel transform.")
+    return Affine(matrix[0, 0], matrix[0, 1], matrix[0, 3],
+                  matrix[1, 0], matrix[1, 1], matrix[1, 3])
+
+
 def read_masks(folder, selected_ids, *, include_nuclei=True):
     with ZipStore(folder / "cells.zarr.zip", mode="r") as store:
         root = zarr.open_group(store=store, mode="r")
@@ -82,11 +90,7 @@ def read_masks(folder, selected_ids, *, include_nuclei=True):
         if not selected:
             raise ValueError("No selected cell IDs match the Xenium mask archive.")
 
-        matrix = np.asarray(root["masks/homogeneous_transform"][:], dtype=float)
-        if matrix.shape != (4, 4) or not np.allclose(matrix[3], [0, 0, 0, 1]):
-            raise ValueError("Expected a 4×4 affine physical-to-pixel transform.")
-        transform = ~Affine(matrix[0, 0], matrix[0, 1], matrix[0, 3],
-                            matrix[1, 0], matrix[1, 1], matrix[1, 3])
+        transform = ~physical_to_mask_transform(root)
         cell_masks = mask_shapes(root["masks/1"], {i + 1 for i in selected}, transform)
 
         # Nuclear instance labels and cell indices can differ for multinucleated cells.

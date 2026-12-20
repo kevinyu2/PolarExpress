@@ -1,6 +1,7 @@
 """Fit the directional enrichment test to sparse boundary-region counts."""
 
 from dataclasses import dataclass
+import sys
 
 import numpy as np
 from scipy import sparse
@@ -58,19 +59,24 @@ def bh_adjust(p):
 
 
 def choose_backend(device):
-    if device != "cpu":
-        try:
-            import cupy
-            from cupyx.scipy.sparse import csr_matrix
+    if device == "cpu":
+        return np, sparse.csr_matrix
+    try:
+        import cupy
+        from cupyx.scipy.sparse import csr_matrix
 
-            if cupy.cuda.runtime.getDeviceCount():
-                return cupy, csr_matrix
-        except (ImportError, OSError, RuntimeError):
-            if device == "gpu":
-                raise
+        if not cupy.cuda.runtime.getDeviceCount():
+            raise RuntimeError("No CUDA device is visible to CuPy")
+        # Exercise the same sparse/dense operation used by the permutations.
+        probe = csr_matrix(sparse.eye(1, format="csr")) @ cupy.ones((1, 2), dtype=cupy.float64)
+        probe.get()
+    except Exception as error:
         if device == "gpu":
-            raise RuntimeError("No CUDA device is visible to CuPy.")
-    return np, sparse.csr_matrix
+            raise RuntimeError(f"GPU initialization failed: {error}\n"
+                               "Check CUDA compatibility on an allocated GPU node, or use --device cpu.") from error
+        print(f"CUDA unavailable; using CPU: {error}", file=sys.stderr, flush=True)
+        return np, sparse.csr_matrix
+    return cupy, csr_matrix
 
 
 def region_groups(cell_index, target):
@@ -136,10 +142,13 @@ def normal_scores(residuals, cell_index, target, observed):
     return p, z
 
 
-def test_pairs(table, permutations, seed, device, *, no_simulation=False, workers=1):
+def test_pairs(table, permutations, seed, device, *, no_simulation=False, workers=1, backend=None):
     if not table.regions:
         return
-    backend = (np, sparse.csr_matrix) if no_simulation else choose_backend(device)
+    if no_simulation:
+        backend = np, sparse.csr_matrix
+    elif backend is None:
+        backend = choose_backend(device)
     xp, _ = backend
     # A single GPU does the permutations for one pair at a time.
     pair_workers = workers if xp is np else 1

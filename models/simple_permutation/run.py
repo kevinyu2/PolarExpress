@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "distribution_plots"))
 
 from counts import count_transcripts
-from permutation import test_pairs
+from permutation import choose_backend, test_pairs
 from results import write_results
 from xenium import read_labels, read_masks
 
@@ -42,10 +42,16 @@ def main():
     allocation = os.environ.get("SLURM_CPUS_PER_TASK")
     requested = args.workers or (int(allocation) if allocation else 1)
     workers = min(requested, int(allocation), 10) if allocation else requested
+    backend = None
     if args.no_simulation:
         print("Null: exact moments with normal-approximation p-values (CPU)", flush=True)
     else:
-        print(f"Null: {args.permutations:,} simulated region shuffles", flush=True)
+        try:
+            backend = choose_backend(args.device)
+        except RuntimeError as error:
+            parser.exit(1, f"{error}\n")
+        device_name = "GPU" if backend[0].__name__ == "cupy" else "CPU"
+        print(f"Null: {args.permutations:,} simulated region shuffles ({device_name})", flush=True)
 
     labels, source = read_labels(args.xenium_folder, args.labels, args.label_column)
     print(f"Reading cell masks and labels from {source}", flush=True)
@@ -56,7 +62,7 @@ def main():
     print(f"Counted {table.counts.sum():,} transcripts in {len(table.regions):,} regions", flush=True)
     pairs = []
     for pair in test_pairs(table, args.permutations, args.seed, args.device,
-                           no_simulation=args.no_simulation, workers=workers):
+                           no_simulation=args.no_simulation, workers=workers, backend=backend):
         print(f"Tested {pair.focal} -> {pair.neighbor} with {len(pair.cells):,} eligible cells", flush=True)
         pairs.append(pair)
     significant = write_results(args.output_dir, table, pairs, args.alpha)
