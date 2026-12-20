@@ -9,7 +9,6 @@ import h5py
 import numpy as np
 
 
-RUN_DIR = Path("/Genomics/pritykinlab/share/lynch_lab_spatial/tumor_ln_data/10xdata/20251031__184337__20251031")
 MATRIX_FILE = "cell_feature_matrix.h5"
 
 
@@ -94,7 +93,7 @@ def write_summary(path, genes, clusters, cell_counts, totals, top):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_dir", nargs="?", type=Path, default=RUN_DIR,
+    parser.add_argument("run_dir", type=Path,
                         help="Parent of the output-* folders, or a single Xenium output folder")
     parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent / "results")
     parser.add_argument("--top", default=30, type=int)
