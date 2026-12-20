@@ -58,3 +58,13 @@ With `--no-simulation`, let `e_r` be observed minus expected in region `r`, and 
 
 - `significant_triplets.csv` contains the focal label, neighbor label, gene, eligible-cell count, observed and expected counts, enrichment, p-value, q-value, and permutation z-score.
 - `significant_triplet_cells.csv` contains each significant triplet and every eligible focal cell, with its observed and expected counts and enrichment. `cell_id` is the native Xenium barcode within the input region and can be joined to `cells.parquet` or the original label CSV. Enrichment is blank when expected is zero. A z-score is blank when the permutation variance is zero.
+
+## Filter an existing run
+
+```bash
+python models/simple_permutation/filter_results.py /path/to/permutation-results \
+  --xenium-folder /path/to/xenium-output \
+  --min-mean-expression 2 --min-enrichment 1.5 --min-z 2
+```
+
+The script writes `filtered_triplets.csv` by default. Pass `--output` to pick a different file. Each filter is optional. Use `--min-abs-z` to retain strong scores in either direction. Supplying the matching Xenium folder adds `mean_expression`, the mean whole-cell Q20 gene count across all eligible focal cells for the triplet, including zeros. This uses `cell_feature_matrix.h5` before the model's boundary exclusion. Enrichment and z-score filters can run directly from the results directory. The script uses pandas and needs h5py when loading expression.
