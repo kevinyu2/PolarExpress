@@ -8,6 +8,16 @@ python models/simple_permutation/run.py /path/to/xenium-output \
   --permutations 1000 --boundary-exclusion-um 0
 ```
 
+For a full region on Argo, activate `polarexpress` and submit from the checkout:
+
+```bash
+sbatch models/simple_permutation/run.sbatch /path/to/xenium-output \
+  --output-dir /path/to/permutation-results \
+  --permutations 1000 --boundary-exclusion-um 0 --device cpu
+```
+
+The wrapper passes the model arguments through unchanged. It requests one CPU, 32 GB RAM, and four hours by default. Override those limits with `sbatch` flags before the script path. The job log is `slurm-polar-permutation-<job_id>.out`. Set `PYTHON_BIN` to select a different interpreter or `POLAREXPRESS_DIR` for a different checkout.
+
 Labels default to the Xenium graph clusters. Pass `--labels labels.csv` for a CSV with `cell_id` and `cell_type` columns. Use `--label-column` for a different column name.
 
 ## Boundary assignment
