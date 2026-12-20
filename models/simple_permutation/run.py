@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -22,23 +23,40 @@ def main():
     parser.add_argument("--boundary-exclusion-um", type=float, default=0)
     parser.add_argument("--min-qv", type=float, default=20)
     parser.add_argument("--permutations", type=int, default=1000)
+    parser.add_argument("--no-simulation", "--nosimulation", action="store_true",
+                        help="Use exact null moments and a normal-approximation p-value")
+    parser.add_argument("--workers", type=int,
+                        help="CPU workers (default: Slurm CPUs per task up to 10, otherwise 1)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--alpha", type=float, default=0.05)
     parser.add_argument("--device", choices=("auto", "cpu", "gpu"), default="auto")
     args = parser.parse_args()
     if not math.isfinite(args.boundary_exclusion_um) or args.boundary_exclusion_um < 0:
         parser.error("--boundary-exclusion-um must be nonnegative and finite")
-    if not math.isfinite(args.min_qv) or not (0 < args.alpha <= 1) or args.permutations < 2 or args.seed < 0:
-        parser.error("use a finite QV, alpha in (0,1], at least two permutations and a nonnegative seed")
+    if not math.isfinite(args.min_qv) or not (0 < args.alpha <= 1) or args.seed < 0:
+        parser.error("use a finite QV, alpha in (0,1] and a nonnegative seed")
+    if not args.no_simulation and args.permutations < 2:
+        parser.error("use at least two permutations for the simulation path")
+    if args.workers is not None and not 1 <= args.workers <= 10:
+        parser.error("--workers must be between 1 and 10")
+    allocation = os.environ.get("SLURM_CPUS_PER_TASK")
+    requested = args.workers or (int(allocation) if allocation else 1)
+    workers = min(requested, int(allocation), 10) if allocation else requested
+    if args.no_simulation:
+        print("Null: exact moments with normal-approximation p-values (CPU)", flush=True)
+    else:
+        print(f"Null: {args.permutations:,} simulated region shuffles", flush=True)
 
     labels, source = read_labels(args.xenium_folder, args.labels, args.label_column)
     print(f"Reading cell masks and labels from {source}", flush=True)
     cells, _ = read_masks(args.xenium_folder, None, include_nuclei=False)
-    table = count_transcripts(args.xenium_folder, cells, labels, args.boundary_exclusion_um, args.min_qv)
+    table = count_transcripts(args.xenium_folder, cells, labels, args.boundary_exclusion_um,
+                              args.min_qv, workers=workers)
     del cells
     print(f"Counted {table.counts.sum():,} transcripts in {len(table.regions):,} regions", flush=True)
     pairs = []
-    for pair in test_pairs(table, args.permutations, args.seed, args.device):
+    for pair in test_pairs(table, args.permutations, args.seed, args.device,
+                           no_simulation=args.no_simulation, workers=workers):
         print(f"Tested {pair.focal} -> {pair.neighbor} with {len(pair.cells):,} eligible cells", flush=True)
         pairs.append(pair)
     significant = write_results(args.output_dir, table, pairs, args.alpha)

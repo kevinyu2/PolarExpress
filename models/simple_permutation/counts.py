@@ -1,5 +1,7 @@
 """Stream Xenium transcripts into a sparse boundary-region count table."""
 
+from time import monotonic
+
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -9,11 +11,12 @@ from shapely import intersects_xy
 from shapely.strtree import STRtree
 
 from boundaries import cell_regions, nearest_regions
+from parallel import batches, ordered_map, worker_pool
 from permutation import CountTable, Region
 from xenium import panel_genes
 
 
-def count_transcripts(folder, cells, labels, boundary_exclusion, min_qv):
+def count_transcripts(folder, cells, labels, boundary_exclusion, min_qv, *, workers=1):
     if "open" in labels.values():
         raise ValueError("The label 'open' is reserved for stretches without a neighbor.")
     cell_ids = sorted(cells.keys() & labels.keys())
@@ -21,12 +24,17 @@ def count_transcripts(folder, cells, labels, boundary_exclusion, min_qv):
         raise ValueError("No labeled cells match the Xenium masks.")
     cell_types = [labels[cell_id] for cell_id in cell_ids]
     regions, indexes, offsets = [], [], []
-    print(f"Building boundary regions for {len(cell_ids)} labeled cells", flush=True)
-    for cell_idx, (_, entries) in enumerate(cell_regions(cells, set(cell_ids))):
+    print(f"Building boundary regions for {len(cell_ids):,} labeled cells with {workers} workers", flush=True)
+    started = last_update = monotonic()
+    for cell_idx, (_, entries) in enumerate(cell_regions(cells, set(cell_ids), workers)):
         indexes.append(STRtree([geometry for geometry, _ in entries]))
         offsets.append(len(regions))
         regions.extend(Region(cell_idx, "open" if owner is None else labels.get(owner))
                        for _, owner in entries)
+        if monotonic() - last_update >= 30:
+            print(f"Boundaries: {cell_idx + 1:,}/{len(cell_ids):,} cells", flush=True)
+            last_update = monotonic()
+    print(f"Built {len(regions):,} boundary regions in {monotonic() - started:.1f}s", flush=True)
 
     parquet = pq.ParquetFile(folder / "transcripts.parquet")
     cell_values = pa.array(cell_ids, type=pa.string())
@@ -46,34 +54,47 @@ def count_transcripts(folder, cells, labels, boundary_exclusion, min_qv):
 
     rows, cols, values = [], [], []
     print("Counting gene transcripts by nearest boundary region", flush=True)
-    for batch in parquet.iter_batches(columns=columns, batch_size=262_144):
-        identifiers = pc.index_in(pc.cast(batch["cell_id"], pa.string()), value_set=cell_values)
-        features = pc.cast(batch["feature_name"], pa.string())
-        is_gene = batch["is_gene"] if have_gene_flag else pc.is_in(features, value_set=gene_values)
-        keep = pc.and_(pc.and_(pc.is_valid(identifiers), is_gene), pc.greater_equal(batch["qv"], min_qv))
-        subset = batch.filter(keep)
-        ids = pc.filter(identifiers, keep).to_numpy()
-        if not ids.size:
-            continue
-        names = pc.dictionary_encode(pc.filter(features, keep))
-        codes = np.asarray([gene_codes.setdefault(name, len(gene_codes)) for name in names.dictionary.to_pylist()])
-        gene = codes[names.indices.to_numpy()]
-        xy = np.column_stack([subset["x_location"].to_numpy(), subset["y_location"].to_numpy()])
-        order = np.argsort(ids, kind="stable")
-        assigned = np.full(len(ids), -1, dtype=np.int64)
-        for group in np.split(order, np.flatnonzero(np.diff(ids[order])) + 1):
-            cell = ids[group[0]]
-            inside = intersects_xy(cells[cell_ids[cell]], xy[group, 0], xy[group, 1])
-            group = group[inside]
-            if group.size:
-                nearest, depth = nearest_regions(indexes[cell], xy[group])
-                retain = depth >= boundary_exclusion
-                assigned[group[retain]] = offsets[cell] + nearest[retain]
-        keep = assigned >= 0
-        pairs, counts = np.unique(np.column_stack([assigned[keep], gene[keep]]), axis=0, return_counts=True)
-        rows.append(pairs[:, 0])
-        cols.append(pairs[:, 1])
-        values.append(counts)
+    last_update = monotonic()
+    read = 0
+    with worker_pool(workers) as executor:
+        for batch in parquet.iter_batches(columns=columns, batch_size=262_144, use_threads=False):
+            read += len(batch)
+            if monotonic() - last_update >= 30:
+                print(f"Transcript rows scanned: {read:,}/{parquet.metadata.num_rows:,}", flush=True)
+                last_update = monotonic()
+            identifiers = pc.index_in(pc.cast(batch["cell_id"], pa.string()), value_set=cell_values)
+            features = pc.cast(batch["feature_name"], pa.string())
+            is_gene = batch["is_gene"] if have_gene_flag else pc.is_in(features, value_set=gene_values)
+            keep = pc.and_(pc.and_(pc.is_valid(identifiers), is_gene), pc.greater_equal(batch["qv"], min_qv))
+            subset = batch.filter(keep)
+            ids = pc.filter(identifiers, keep).to_numpy()
+            if not ids.size:
+                continue
+            names = pc.dictionary_encode(pc.filter(features, keep))
+            codes = np.asarray([gene_codes.setdefault(name, len(gene_codes)) for name in names.dictionary.to_pylist()])
+            gene = codes[names.indices.to_numpy()]
+            xy = np.column_stack([subset["x_location"].to_numpy(), subset["y_location"].to_numpy()])
+            order = np.argsort(ids, kind="stable")
+            assigned = np.full(len(ids), -1, dtype=np.int64)
+
+            def assignments(groups):
+                for group in groups:
+                    cell = ids[group[0]]
+                    inside = intersects_xy(cells[cell_ids[cell]], xy[group, 0], xy[group, 1])
+                    group = group[inside]
+                    if group.size:
+                        nearest, depth = nearest_regions(indexes[cell], xy[group])
+                        retain = depth >= boundary_exclusion
+                        assigned[group[retain]] = offsets[cell] + nearest[retain]
+
+            groups = np.split(order, np.flatnonzero(np.diff(ids[order])) + 1)
+            for _ in ordered_map(assignments, batches(groups, 32), executor, workers):
+                pass
+            keep = assigned >= 0
+            pairs, counts = np.unique(np.column_stack([assigned[keep], gene[keep]]), axis=0, return_counts=True)
+            rows.append(pairs[:, 0])
+            cols.append(pairs[:, 1])
+            values.append(counts)
 
     shape = (len(regions), len(gene_codes))
     matrix = sparse.csr_matrix((np.concatenate(values), (np.concatenate(rows), np.concatenate(cols))), shape=shape) \

@@ -3,12 +3,12 @@
 from collections import defaultdict
 
 import numpy as np
-from shapely import distance, points, union_all
-from shapely.geometry import Point
+from shapely import distance, line_interpolate_point, line_locate_point, points, union_all
 from shapely.ops import substring
 from shapely.strtree import STRtree
 
 from contact_geometry import contact_arcs, iter_parts
+from parallel import batches, ordered_map, worker_pool
 
 
 CONTACT = 2.0
@@ -19,7 +19,7 @@ SWITCH_TOLERANCE = 0.02  # µm of arc length in which a contested handoff is loc
 
 def arc_intervals(ring, arc):
     xy = np.asarray(arc.coords)
-    positions = [ring.project(Point(point)) for point in xy]
+    positions = line_locate_point(ring, points(xy))
     for start, stop, length in zip(positions, positions[1:], np.linalg.norm(np.diff(xy, axis=0), axis=1)):
         lo, hi = sorted((start, stop))
         if hi - lo <= length + 1e-7:
@@ -34,18 +34,23 @@ def resolve(ring, start, stop, candidates, outlines):
         yield start, stop, next(iter(candidates), None)
         return
 
-    stack = [(start, stop)]
-    while stack:
-        lo, hi = stack.pop()
+    lo, hi = np.array([start]), np.array([stop])
+    candidates = np.asarray(candidates)
+    resolved = []
+    while len(lo):
         mid = (lo + hi) / 2
-        separations = distance(ring.interpolate(mid), outlines[candidates])
-        first, second = np.argsort(separations, kind="stable")[:2]
-        margin = separations[second] - separations[first]
+        probes = line_interpolate_point(ring, mid)
+        separations = distance(probes[:, None], outlines[candidates])
+        ranked = np.argsort(separations, axis=1, kind="stable")[:, :2]
+        closest = np.take_along_axis(separations, ranked, axis=1)
+        margin = closest[:, 1] - closest[:, 0]
         # Distances are 1-Lipschitz along the perimeter. This margin certifies the winner.
-        if margin > hi - lo or hi - lo <= SWITCH_TOLERANCE:
-            yield lo, hi, candidates[first] if margin > 1e-9 else None
-        else:
-            stack.extend([(mid, hi), (lo, mid)])
+        done = (margin > hi - lo) | (hi - lo <= SWITCH_TOLERANCE)
+        resolved.extend((lo[i], hi[i], candidates[ranked[i, 0]] if margin[i] > 1e-9 else None)
+                        for i in np.flatnonzero(done))
+        split = ~done
+        lo, hi = np.r_[lo[split], mid[split]], np.r_[mid[split], hi[split]]
+    yield from sorted(resolved, key=lambda span: span[0])
 
 
 def merged_spans(spans):
@@ -101,18 +106,26 @@ def boundary_regions(ring, neighbors, outlines):
     return list(stitch_ring(ring, merged))
 
 
-def cell_regions(cells, focal_ids):
+def cell_regions(cells, focal_ids, workers=1):
     ids = sorted(cells)
     rings = [[ring for part in iter_parts(cells[cell_id], "Polygon")
               for ring in (part.exterior, *part.interiors)] for cell_id in ids]
     outlines = np.asarray([union_all(parts) for parts in rings], dtype=object)
     index = STRtree(outlines)
-    for i, cell_id in enumerate(ids):
-        if cell_id not in focal_ids:
-            continue
-        neighbors = [int(j) for j in index.query(outlines[i], predicate="dwithin", distance=CONTACT) if i != j]
-        yield cell_id, [(geometry, None if owner is None else ids[owner])
-                        for ring in rings[i] for geometry, owner in boundary_regions(ring, neighbors, outlines)]
+    def build_batch(items):
+        hits, adjacent = index.query(outlines[np.asarray(items)], predicate="dwithin", distance=CONTACT)
+        neighbors = [[] for _ in items]
+        for local, other in zip(hits, adjacent):
+            if items[local] != other:
+                neighbors[local].append(other)
+        return [(ids[i], [(geometry, None if owner is None else ids[owner])
+                          for ring in rings[i] for geometry, owner in boundary_regions(ring, nearby, outlines)])
+                for i, nearby in zip(items, neighbors)]
+
+    focal = (i for i, cell_id in enumerate(ids) if cell_id in focal_ids)
+    with worker_pool(workers) as executor:
+        for batch in ordered_map(build_batch, batches(focal, 32), executor, workers):
+            yield from batch
 
 
 def nearest_regions(index, xy):

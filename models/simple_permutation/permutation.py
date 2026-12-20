@@ -1,9 +1,12 @@
-"""Fit the directional enrichment test to sparse region-by-depth counts."""
+"""Fit the directional enrichment test to sparse boundary-region counts."""
 
 from dataclasses import dataclass
 
 import numpy as np
 from scipy import sparse
+from scipy.special import ndtr
+
+from parallel import ordered_map, worker_pool
 
 
 @dataclass(frozen=True)
@@ -116,40 +119,77 @@ def permutation_scores(residuals, cell_index, target, observed, permutations, rn
     return host((1 + extreme) / (1 + permutations)), z
 
 
-def test_pairs(table, permutations, seed, device):
-    backend = choose_backend(device)
-    xp, _ = backend
-    rng = np.random.default_rng(seed) if xp is np else xp.random.default_rng(seed)
+def null_variance(residuals, cell_index, target):
+    """Exact variance of the sum when each cell draws a fixed number of regions."""
+    size = np.bincount(cell_index).astype(float)
+    k = np.bincount(cell_index[target], minlength=len(size))
+    weights = k * (size - k) / (size * (size - 1))
+    return np.asarray(residuals.multiply(residuals).T @ weights[cell_index]).ravel()
+
+
+def normal_scores(residuals, cell_index, target, observed):
+    variance = null_variance(residuals, cell_index, target)
+    variable = variance > 0
+    z = np.divide(observed, np.sqrt(variance), out=np.full(observed.shape, np.nan), where=variable)
+    p = np.ones(observed.shape)
+    p[variable] = 2 * ndtr(-np.abs(z[variable]))
+    return p, z
+
+
+def test_pairs(table, permutations, seed, device, *, no_simulation=False, workers=1):
     if not table.regions:
         return
+    backend = (np, sparse.csr_matrix) if no_simulation else choose_backend(device)
+    xp, _ = backend
+    # A single GPU does the permutations for one pair at a time.
+    pair_workers = workers if xp is np else 1
     owner = np.asarray([region.cell for region in table.regions])
     cell_types = np.asarray(table.cell_types)
     neighbor_types = np.asarray([region.neighbor_type for region in table.regions], dtype=object)
     counts_per_cell = np.bincount(owner, minlength=len(cell_types))
 
-    for focal in sorted(set(cell_types)):
-        focal_cells = cell_types == focal
-        for neighbor in sorted(set(neighbor_types[focal_cells[owner]]) - {"open", None}):
-            target = neighbor_types == neighbor
-            n_target = np.bincount(owner[target], minlength=len(cell_types))
-            cells = np.flatnonzero(focal_cells & (n_target > 0) & (n_target < counts_per_cell))
-            if not cells.size:
-                continue
-            selected = np.flatnonzero(np.isin(owner, cells))
-            target = target[selected]
-            cell_index = np.searchsorted(cells, owner[selected])
-            counts = table.counts[selected]
-            by_cell = membership(cell_index, len(cells))
-            cell_counts = by_cell @ counts
-            row_totals = np.asarray(counts.sum(axis=1)).ravel()
-            cell_totals = np.asarray(cell_counts.sum(axis=1)).ravel()[cell_index]
-            fraction = np.divide(row_totals, cell_totals, out=np.zeros_like(row_totals, dtype=float),
-                                 where=cell_totals > 0)
-            expected = cell_counts[cell_index].multiply(fraction[:, None]).tocsr()
+    def candidate_pairs():
+        for focal in sorted(set(cell_types)):
+            focal_rows = np.flatnonzero((cell_types == focal)[owner])
+            focal_neighbors = neighbor_types[focal_rows]
+            for neighbor in sorted(set(focal_neighbors) - {"open", None}):
+                yield focal, neighbor, focal_rows, focal_neighbors
 
-            obs_cell = by_cell[:, target] @ counts[target]
-            exp_cell = by_cell[:, target] @ expected[target]
-            obs = np.asarray(obs_cell.sum(axis=0)).ravel()
-            exp = np.asarray(exp_cell.sum(axis=0)).ravel()
-            p, z = permutation_scores(counts - expected, cell_index, target, obs - exp, permutations, rng, backend)
-            yield PairScores(focal, neighbor, cells, obs_cell, exp_cell, obs, exp, p, z)
+    def evaluate(job):
+        pair_index, (focal, neighbor, focal_rows, focal_neighbors) = job
+        target_rows = focal_neighbors == neighbor
+        focal_owner = owner[focal_rows]
+        n_target = np.bincount(focal_owner[target_rows], minlength=len(cell_types))
+        eligible = (n_target > 0) & (n_target < counts_per_cell)
+        cells = np.flatnonzero(eligible)
+        if not cells.size:
+            return None
+        included = eligible[focal_owner]
+        target = target_rows[included]
+        cell_index = np.searchsorted(cells, focal_owner[included])
+        counts = table.counts[focal_rows[included]]
+        by_cell = membership(cell_index, len(cells))
+        cell_counts = by_cell @ counts
+        row_totals = np.asarray(counts.sum(axis=1)).ravel()
+        cell_totals = np.asarray(cell_counts.sum(axis=1)).ravel()[cell_index]
+        fraction = np.divide(row_totals, cell_totals, out=np.zeros_like(row_totals, dtype=float),
+                             where=cell_totals > 0)
+        expected = cell_counts[cell_index].multiply(fraction[:, None]).tocsr()
+        obs_cell = by_cell[:, target] @ counts[target]
+        exp_cell = by_cell[:, target] @ expected[target]
+        obs = np.asarray(obs_cell.sum(axis=0)).ravel()
+        exp = np.asarray(exp_cell.sum(axis=0)).ravel()
+        residuals = counts - expected
+        if no_simulation:
+            p, z = normal_scores(residuals, cell_index, target, obs - exp)
+        else:
+            # Give a pair the same stream regardless of worker scheduling.
+            pair_seed = np.random.SeedSequence([seed, pair_index]).generate_state(1)[0]
+            rng = xp.random.default_rng(int(pair_seed))
+            p, z = permutation_scores(residuals, cell_index, target, obs - exp, permutations, rng, backend)
+        return PairScores(focal, neighbor, cells, obs_cell, exp_cell, obs, exp, p, z)
+
+    with worker_pool(pair_workers) as executor:
+        for result in ordered_map(evaluate, enumerate(candidate_pairs()), executor, pair_workers):
+            if result is not None:
+                yield result

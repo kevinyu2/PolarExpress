@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=polar-permutation
-#SBATCH --cpus-per-task=1
+#SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=12:00:00
 #SBATCH --output=slurm-polar-permutation-%j.out

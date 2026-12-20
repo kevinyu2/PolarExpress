@@ -16,7 +16,16 @@ sbatch models/simple_permutation/run.sbatch /path/to/xenium-output \
   --permutations 1000 --boundary-exclusion-um 0 --device cpu
 ```
 
-The wrapper passes the model arguments through unchanged. It requests one CPU, 32 GB RAM, and four hours by default. Override those limits with `sbatch` flags before the script path. The job log is `slurm-polar-permutation-<job_id>.out`. Set `PYTHON_BIN` to select a different interpreter or `POLAREXPRESS_DIR` for a different checkout.
+The wrapper passes the model arguments through unchanged. See `run.sbatch` for the preset resources and override them with `sbatch` flags before the script path. The job log is `slurm-polar-permutation-<job_id>.out`. Set `PYTHON_BIN` to select a different interpreter or `POLAREXPRESS_DIR` for a different checkout.
+
+For the closed-form path, use up to 10 CPU workers in one Slurm job:
+
+```bash
+sbatch --cpus-per-task=10 models/simple_permutation/run.sbatch /path/to/xenium-output \
+  --output-dir /path/to/analytic-results --no-simulation
+```
+
+The model uses the Slurm CPU allocation, capped at 10, unless you set a lower `--workers`. Outside Slurm it defaults to one worker. Workers share the same neighbor index and handle different focal-cell batches, transcript groups, and ordered type pairs. Each type pair still tests all genes together with sparse matrices. Benjamini–Hochberg runs once after results are collected. GPU simulation evaluates one pair at a time on the device, with the geometry and transcript counting still on CPU.
 
 Labels default to the Xenium graph clusters. Pass `--labels labels.csv` for a CSV with `cell_id` and `cell_type` columns. Use `--label-column` for a different column name.
 
@@ -31,6 +40,8 @@ Each gene transcript is assigned to the nearest section of its own cell perimete
 For each ordered `A → B`, including `A → A`, a cell of type `A` is eligible if it has at least one `B` region and at least one other region. Open regions and zero-transcript regions take part in the permutation. Within cell `i`, the expected count for gene `g` is `all copies of g in i × fraction of all transcripts in i facing B`. The pooled enrichment is the sum of observed counts divided by the sum of those within-cell expectations. Cells with zero eligible transcripts contribute zero observed and expected counts.
 
 Each draw selects the same number of target regions in each cell uniformly without replacement. The test recomputes observed minus expected and uses two-sided Monte Carlo p-values with a plus-one correction. Benjamini–Hochberg covers every gene for every ordered pair with eligible cells. The defaults are 1,000 draws, seed 0, and `q ≤ 0.05`. With 1,000 draws the smallest attainable p-value is `1/1001`.
+
+With `--no-simulation`, let `e_r` be observed minus expected in region `r`, and let `R` and `k` be the number of regions and B-facing regions in its cell. The null mean is zero because the regional excesses sum to zero in each cell. Its variance is the sum across cells of `k * (R - k) / (R * (R - 1)) * sum(e_r²)`. The reported z-score uses those exact moments, and the two-sided p-value uses a normal approximation. With few informative cells or a dominant clump, the approximation can differ from the empirical permutation tail. Use distinct output directories for the two modes when comparing runs.
 
 - `significant_triplets.csv` contains the focal label, neighbor label, gene, eligible-cell count, observed and expected counts, enrichment, p-value, q-value, and permutation z-score.
 - `significant_triplet_cells.csv` contains each significant triplet and every eligible focal cell, with its observed and expected counts and enrichment. `cell_id` is the native Xenium barcode within the input region and can be joined to `cells.parquet` or the original label CSV. Enrichment is blank when expected is zero. A z-score is blank when the permutation variance is zero.
