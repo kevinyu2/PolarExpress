@@ -35,6 +35,21 @@ The model reconstructs the cell perimeters from the original Xenium masks. A bou
 
 Each gene transcript is assigned to the nearest section of its own cell perimeter in XY. Ties between transcript positions and two section boundaries use the first section in perimeter order. The model uses native Xenium transcript-to-cell assignments, excludes coordinates outside the assigned mask, and defaults to QV ≥ 20. Set `--boundary-exclusion-um X` to remove transcripts less than `X` µm from the cell perimeter before counting. The default of `0` retains transcripts on the perimeter. Counts use one sparse row per region and a single stratum per cell.
 
+## Overlapping boundary bands
+
+Use `--region-method bands` to give each transcript membership in every segment band it falls within. The default band width is **3 µm (3,000 nm)**. Use `--band-width-nm` to change it. This mode uses the same 2 µm contact, 3 µm stitch, and 1 µm minimum contact rules as the nearest-segment mode. Transcripts outside all bands or closer to the perimeter than `--boundary-exclusion-um` are excluded. Cell totals and expected counts use the remaining transcripts. Each unique segment membership set within a cell forms an atom. The target-facing count uses the union of all target bands, so a transcript shared by two target bands contributes once.
+
+```bash
+sbatch models/simple_permutation/run.sbatch "$region" \
+  --region-method bands --no-simulation \
+  --band-cache permutation_results/region1_bands_3um.npz \
+  --output-dir permutation_results/region1_bands_3um_moments
+```
+
+Omit `--no-simulation` for empirical permutations and give that run a separate `--output-dir`. The same `--band-cache` reuses atom counts across both modes. The cache is keyed to the source files, labels, QV, band width, and boundary exclusion. Use a different cache path when those change. No depth bins are used.
+
+The moments mode enumerates every target-segment subset in a cell unless the number of subsets exceeds `--max-labelings` (2,000 by default). Above the cap it samples that many subsets and estimates the per-cell variance from those draws. Both modes shuffle whole segments and keep the number of target segments fixed within each cell. In the empirical mode, two-sided tails are centered on the null mean calculated from each atom's probability of intersecting a random target subset. In the moments mode, the two-sided p-value is a normal approximation. `all_triplets.csv` includes the two null moments, the number of cells sampled at the cap, and blank p, q, and z values for zero-variance tests. BH adjusts the remaining tests together.
+
 ## Inspect individual cells
 
 Use a native Xenium barcode from `cells.parquet`, Explorer, or `significant_triplet_cells.csv` in the same region. Repeat `--cell-id` to inspect several cells in one pass.

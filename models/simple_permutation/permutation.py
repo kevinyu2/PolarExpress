@@ -37,6 +37,9 @@ class PairScores:
     expected: np.ndarray
     p: np.ndarray
     z: np.ndarray
+    sampled_cells: int | None = None
+    null_mean: np.ndarray | None = None
+    null_variance: np.ndarray | None = None
 
 
 def membership(indices, size):
@@ -45,15 +48,25 @@ def membership(indices, size):
                              shape=(size, len(indices)))
 
 
+def expected_counts(counts, cell_index, by_cell):
+    cell_counts = by_cell @ counts
+    row_totals = np.asarray(counts.sum(axis=1)).ravel()
+    cell_totals = np.asarray(cell_counts.sum(axis=1)).ravel()[cell_index]
+    fraction = np.divide(row_totals, cell_totals, out=np.zeros_like(row_totals, dtype=float),
+                         where=cell_totals > 0)
+    return cell_counts[cell_index].multiply(fraction[:, None]).tocsr()
+
+
 def ratio(observed, expected):
     return np.divide(observed, expected, out=np.full(np.shape(expected), np.nan), where=expected > 0)
 
 
 def bh_adjust(p):
     p = np.asarray(p, dtype=float)
-    order = np.argsort(p, kind="stable")
-    adjusted = np.empty_like(p)
-    scaled = p[order] * len(p) / np.arange(1, len(p) + 1)
+    finite = np.flatnonzero(np.isfinite(p))
+    order = finite[np.argsort(p[finite], kind="stable")]
+    adjusted = np.full_like(p, np.nan)
+    scaled = p[order] * len(order) / np.arange(1, len(order) + 1)
     adjusted[order] = np.minimum(1, np.minimum.accumulate(scaled[::-1])[::-1])
     return adjusted
 
@@ -178,12 +191,7 @@ def test_pairs(table, permutations, seed, device, *, no_simulation=False, worker
         cell_index = np.searchsorted(cells, focal_owner[included])
         counts = table.counts[focal_rows[included]]
         by_cell = membership(cell_index, len(cells))
-        cell_counts = by_cell @ counts
-        row_totals = np.asarray(counts.sum(axis=1)).ravel()
-        cell_totals = np.asarray(cell_counts.sum(axis=1)).ravel()[cell_index]
-        fraction = np.divide(row_totals, cell_totals, out=np.zeros_like(row_totals, dtype=float),
-                             where=cell_totals > 0)
-        expected = cell_counts[cell_index].multiply(fraction[:, None]).tocsr()
+        expected = expected_counts(counts, cell_index, by_cell)
         obs_cell = by_cell[:, target] @ counts[target]
         exp_cell = by_cell[:, target] @ expected[target]
         obs = np.asarray(obs_cell.sum(axis=0)).ravel()
