@@ -1,0 +1,25 @@
+{
+  "major_version": 5,
+  "minor_version": 1,
+  "patch_version": 0,
+  "analysis_sw_version": "3.1.0",
+  "experiment_uuid": "24a7a408-4591-4630-8ce9-ff2500000001",
+  "analysis_uuid": "24a7a408-4591-4630-8ce9-ff2500000001",
+  "roi_uuid": "24a7a408-4591-4630-8ce9-ff2500000001",
+  "run_name": "PolarExpress synthetic",
+  "region_name": "Synthetic test slice",
+  "num_cells": 125,
+  "pixel_size": 0.25,
+  "z_step_size": 1,
+  "panel_name": "Synthetic",
+  "chemistry_version": "v2",
+  "images": {
+    "morphology_filepath": "morphology.ome.tif"
+  },
+  "xenium_explorer_files": {
+    "transcripts_zarr_filepath": "transcripts.zarr.zip",
+    "cells_zarr_filepath": "cells.zarr.zip",
+    "cell_features_zarr_filepath": "cell_feature_matrix.zarr.zip",
+    "analysis_zarr_filepath": "analysis.zarr.zip"
+  }
+}

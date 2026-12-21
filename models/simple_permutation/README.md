@@ -67,12 +67,22 @@ With `--explorer`, the script also writes GeoJSON polygons from the display grid
 
 For each ordered `A → B`, including `A → A`, a cell of type `A` is eligible if it has at least one `B` region and at least one other region. Open regions and zero-transcript regions take part in the permutation. Within cell `i`, the expected count for gene `g` is `all copies of g in i × fraction of all transcripts in i facing B`. The pooled enrichment is the sum of observed counts divided by the sum of those within-cell expectations. Cells with zero eligible transcripts contribute zero observed and expected counts.
 
-Each draw selects the same number of target regions in each cell uniformly without replacement. The test recomputes observed minus expected and uses two-sided Monte Carlo p-values with a plus-one correction. Benjamini–Hochberg covers every gene for every ordered pair with eligible cells. The defaults are 1,000 draws, seed 0, and `q ≤ 0.05`. With 1,000 draws the smallest attainable p-value is `1/1001`.
+Each draw selects the same number of target regions in each cell uniformly without replacement. The test recomputes observed minus expected and uses two-sided Monte Carlo p-values with a plus-one correction. Benjamini–Hochberg covers every gene for every ordered pair with eligible cells. The defaults are 1,000 draws, seed 0, and reporting at raw `p ≤ 0.01`. With 1,000 draws the smallest attainable p-value is `1/1001`.
 
 With `--no-simulation`, let `e_r` be observed minus expected in region `r`, and let `R` and `k` be the number of regions and B-facing regions in its cell. The null mean is zero because the regional excesses sum to zero in each cell. Its variance is the sum across cells of `k * (R - k) / (R * (R - 1)) * sum(e_r²)`. The reported z-score uses those exact moments, and the two-sided p-value uses a normal approximation. With few informative cells or a dominant clump, the approximation can differ from the empirical permutation tail. Use distinct output directories for the two modes when comparing runs.
 
 - `significant_triplets.csv` contains the focal label, neighbor label, gene, eligible-cell count, observed and expected counts, enrichment, p-value, q-value, and permutation z-score.
 - `significant_triplet_cells.csv` contains each significant triplet and every eligible focal cell, with its observed and expected counts and enrichment. `cell_id` is the native Xenium barcode within the input region and can be joined to `cells.parquet` or the original label CSV. Enrichment is blank when expected is zero. A z-score is blank when the permutation variance is zero.
+
+## Screen by raw p-value
+
+By default the model selects triplets and eligible-cell rows using unadjusted p-values, with a cutoff of 0.01. Change the cutoff with `--alpha`. Both p- and BH q-values are still calculated across the full family and reported in the CSV. Use `--significance bh` to select by q-value, with a default cutoff of 0.05. Use separate output directories to compare reports.
+
+```bash
+sbatch models/simple_permutation/run.sbatch "$region" \
+  --output-dir permutation_results/region1_raw_p01 \
+  --device cpu --permutations 1000
+```
 
 ## Filter an existing run
 

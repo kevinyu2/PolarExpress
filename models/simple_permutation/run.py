@@ -38,12 +38,15 @@ def main():
     parser.add_argument("--workers", type=int,
                         help="CPU workers (default: Slurm CPUs per task up to 10, otherwise 1)")
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--alpha", type=float, default=0.05)
+    parser.add_argument("--significance", choices=("raw", "bh"), default="raw",
+                        help="Select reported triplets using raw p-values or BH q-values (default: raw)")
+    parser.add_argument("--alpha", type=float, help="Reporting cutoff (default: 0.05 for bh, 0.01 for raw)")
     parser.add_argument("--device", choices=("auto", "cpu", "gpu"), default="auto")
     args = parser.parse_args()
     if not math.isfinite(args.boundary_exclusion_um) or args.boundary_exclusion_um < 0:
         parser.error("--boundary-exclusion-um must be nonnegative and finite")
-    if not math.isfinite(args.min_qv) or not (0 < args.alpha <= 1) or args.seed < 0:
+    alpha = args.alpha if args.alpha is not None else (0.01 if args.significance == "raw" else 0.05)
+    if not math.isfinite(args.min_qv) or not (0 < alpha <= 1) or args.seed < 0:
         parser.error("use a finite QV, alpha in (0,1] and a nonnegative seed")
     if not args.no_simulation and args.permutations < 2:
         parser.error("use at least two permutations for the simulation path")
@@ -60,6 +63,8 @@ def main():
     allocation = os.environ.get("SLURM_CPUS_PER_TASK")
     requested = args.workers or (int(allocation) if allocation else 1)
     workers = min(requested, int(allocation), 10) if allocation else requested
+    criterion = "raw p" if args.significance == "raw" else "BH q"
+    print(f"Reporting triplets with {criterion} <= {alpha:g}", flush=True)
     backend = None
     if args.no_simulation:
         if bands:
@@ -106,9 +111,10 @@ def main():
     for pair in stream:
         print(f"Tested {pair.focal} -> {pair.neighbor} with {len(pair.cells):,} eligible cells", flush=True)
         pairs.append(pair)
-    significant = write_results(args.output_dir, table, pairs, args.alpha, report_all=bands)
+    significant = write_results(args.output_dir, table, pairs, alpha, report_all=bands,
+                                significance=args.significance)
     tested = sum(np.count_nonzero(np.isfinite(pair.p)) for pair in pairs)
-    print(f"Wrote {significant:,} significant triplets from {tested:,} tests to {args.output_dir}")
+    print(f"Wrote {significant:,} triplets with {criterion} <= {alpha:g} from {tested:,} tests to {args.output_dir}")
 
 
 if __name__ == "__main__":

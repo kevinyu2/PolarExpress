@@ -7,19 +7,19 @@ import numpy as np
 from permutation import bh_adjust, ratio
 
 
-def triplet_rows(table, pairs, alpha, *, q=None, report_all=False):
+def triplet_rows(table, pairs, alpha, *, q=None, report_all=False, significance="bh"):
     if not pairs:
         return
     if q is None:
         q = adjusted_p_values(pairs)
     for pair, q_values in zip(pairs, q):
-        genes = np.flatnonzero(q_values <= alpha)
+        selection_values = pair.p if significance == "raw" else q_values
+        genes = np.flatnonzero(selection_values <= alpha)
         if not genes.size:
             continue
         observed, expected = pair.observed[genes], pair.expected[genes]
-        observed_cell = pair.observed_by_cell[:, genes].toarray()
-        expected_cell = pair.expected_by_cell[:, genes].toarray()
-        cell_enrichment = ratio(observed_cell, expected_cell)
+        observed_cell = pair.observed_by_cell[:, genes].tocsc()
+        expected_cell = pair.expected_by_cell[:, genes].tocsc()
         enrichment = ratio(observed, expected)
         for col, gene in enumerate(genes):
             triplet = [pair.focal, pair.neighbor, table.genes[gene]]
@@ -27,7 +27,10 @@ def triplet_rows(table, pairs, alpha, *, q=None, report_all=False):
                    pair.p[gene], q_values[gene], pair.z[gene]]
             if report_all:
                 row.extend([pair.null_mean[gene], pair.null_variance[gene], pair.sampled_cells])
-            examples = zip(pair.cells, observed_cell[:, col], expected_cell[:, col], cell_enrichment[:, col])
+            # A raw-p screen can retain many genes. Densify one cell vector at a time.
+            obs_cell = observed_cell.getcol(col).toarray().ravel()
+            exp_cell = expected_cell.getcol(col).toarray().ravel()
+            examples = zip(pair.cells, obs_cell, exp_cell, ratio(obs_cell, exp_cell))
             yield row, ([*triplet, table.cell_ids[cell], obs, exp, fold]
                         for cell, obs, exp, fold in examples)
 
@@ -41,7 +44,7 @@ def adjusted_p_values(pairs):
     return bh_adjust(np.concatenate([pair.p for pair in pairs])).reshape(len(pairs), -1) if pairs else []
 
 
-def write_results(directory, table, pairs, alpha, *, report_all=False):
+def write_results(directory, table, pairs, alpha, *, report_all=False, significance="bh"):
     directory.mkdir(parents=True, exist_ok=True)
     keys = ["focal_type", "neighbor_type", "gene"]
     columns = [*keys, "eligible_cells", "observed", "expected", "enrichment", "p", "q", "permutation_z"]
@@ -64,7 +67,8 @@ def write_results(directory, table, pairs, alpha, *, report_all=False):
         triplet_writer, cell_writer = csv.writer(triplets), csv.writer(cells)
         triplet_writer.writerow(columns)
         cell_writer.writerow([*keys, "cell_id", "observed", "expected", "enrichment"])
-        for row, cell_rows in triplet_rows(table, pairs, alpha, q=q, report_all=report_all):
+        for row, cell_rows in triplet_rows(table, pairs, alpha, q=q, report_all=report_all,
+                                          significance=significance):
             triplet_writer.writerow(csv_row(row))
             cell_writer.writerows(csv_row(cell_row) for cell_row in cell_rows)
             significant += 1
