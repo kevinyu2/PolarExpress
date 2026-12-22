@@ -25,6 +25,6 @@ The moments method uses a normal approximation for tails. The simulation counts 
 python testing/run_band_comparison.py --permutations 1000
 ```
 
-`bands/all_triplets_3um.csv` and `bands/all_triplets_3nm.csv` report every triplet with both methods' null mean, variance, z, p, and BH q values. The 3 µm run matches the model's default. The literal 3 nm run uses the same generated fixture, with positions deliberately close enough to the perimeter to make that width informative.
+`bands/all_triplets_3um.csv` reports every triplet with both methods' null mean, variance, z, p, and BH q values. The band width is 3 µm, matching the model's default.
 
 `OverlapMarker` contributes 12 transcripts per A cell at a junction between a B-facing section and an open section. The checks verify that all 432 copies belong to both bands, that the B-facing union counts each copy once, and that the moment calculation matches the known nonzero null mean and variance. The shared synthetic viewer bundle is at `bands/synthetic_xenium/experiment.xenium`. As with the nearest-boundary fixture, desktop import has not been verified.

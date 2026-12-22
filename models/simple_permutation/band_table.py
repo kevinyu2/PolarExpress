@@ -38,7 +38,7 @@ def band_memberships(index, xy, width, exclusion):
     return included, [row.tobytes() for row in masks], inverse.reshape(-1)
 
 
-def cache_identity(folder, labels_path, label_column, width_nm, exclusion, min_qv):
+def cache_identity(folder, labels_path, label_column, width_um, exclusion, min_qv):
     files = {}
     for path in (folder / "cells.zarr.zip", folder / "transcripts.parquet",
                  folder / "cell_feature_matrix" / "features.tsv.gz", labels_path):
@@ -47,7 +47,7 @@ def cache_identity(folder, labels_path, label_column, width_nm, exclusion, min_q
             files[str(path.resolve())] = [stat.st_size, stat.st_mtime_ns]
         except FileNotFoundError:
             files[str(path.resolve())] = None
-    return dict(version=1, files=files, label_column=label_column, width_nm=width_nm,
+    return dict(version=1, files=files, label_column=label_column, width_um=width_um,
                 exclusion=exclusion, min_qv=min_qv)
 
 
@@ -76,7 +76,11 @@ def save_cache(path, table, identity):
 def read_cache(path, identity):
     with np.load(path, allow_pickle=False) as archive:
         meta = json.loads(archive["metadata"].item())
-        if meta["identity"] != identity:
+        stored_identity = meta["identity"]
+        if "width_nm" in stored_identity:
+            # Convert metadata from caches written before the CLI switched units.
+            stored_identity["width_um"] = stored_identity.pop("width_nm") / 1000
+        if stored_identity != identity:
             raise ValueError(f"Band cache {path} does not match the input files or settings. Choose a new cache path.")
         owners = archive["atom_cells"]
         mask_bytes = archive["masks"].tobytes()

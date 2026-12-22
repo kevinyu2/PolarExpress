@@ -1,5 +1,6 @@
 """Fit the directional enrichment test to sparse boundary-region counts."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import sys
 
@@ -31,8 +32,8 @@ class PairScores:
     focal: str
     neighbor: str
     cells: np.ndarray
-    observed_by_cell: sparse.csr_matrix
-    expected_by_cell: sparse.csr_matrix
+    observed_by_cell: sparse.csr_matrix | None
+    expected_by_cell: sparse.csr_matrix | None
     observed: np.ndarray
     expected: np.ndarray
     p: np.ndarray
@@ -40,6 +41,7 @@ class PairScores:
     sampled_cells: int | None = None
     null_mean: np.ndarray | None = None
     null_variance: np.ndarray | None = None
+    cell_count_loader: Callable[[np.ndarray], tuple[sparse.csr_matrix, sparse.csr_matrix]] | None = None
 
 
 def membership(indices, size):
@@ -48,10 +50,14 @@ def membership(indices, size):
                              shape=(size, len(indices)))
 
 
-def expected_counts(counts, cell_index, by_cell):
+def expected_counts(counts, cell_index, by_cell, *, row_totals=None):
     cell_counts = by_cell @ counts
-    row_totals = np.asarray(counts.sum(axis=1)).ravel()
-    cell_totals = np.asarray(cell_counts.sum(axis=1)).ravel()[cell_index]
+    if row_totals is None:
+        row_totals = np.asarray(counts.sum(axis=1)).ravel()
+        cell_totals = np.asarray(cell_counts.sum(axis=1)).ravel()
+    else:
+        cell_totals = np.asarray(by_cell @ row_totals).ravel()
+    cell_totals = cell_totals[cell_index]
     fraction = np.divide(row_totals, cell_totals, out=np.zeros_like(row_totals, dtype=float),
                          where=cell_totals > 0)
     return cell_counts[cell_index].multiply(fraction[:, None]).tocsr()

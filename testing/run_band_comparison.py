@@ -1,13 +1,11 @@
-"""Compare the overlapping-band nulls at 3 µm and 3 nm on synthetic data."""
+"""Compare the overlapping-band nulls at 3 µm on synthetic data."""
 
 import argparse
 import csv
-from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
 from scipy import sparse
-from shapely import get_coordinates, get_point, points, shortest_line
 from shapely.ops import nearest_points
 
 # Import the fixture helper first so its model imports are available.
@@ -28,23 +26,8 @@ OUTPUT = Path(__file__).resolve().parent / "bands"
 
 def synthetic_band_slice():
     cells, labels, transcripts, _, _ = synthetic_slice()
-    by_cell = defaultdict(list)
-    for cell_id, gene, x, y in transcripts:
-        by_cell[cell_id].append((gene, x, y))
-
-    # Put the original spots one nm inside their closest edge. This makes the
-    # literal 3 nm run informative while preserving their directional placement.
-    shifted = []
-    for cell_id, rows in by_cell.items():
-        genes, x, y = zip(*rows)
-        xy = np.column_stack([x, y])
-        edges = get_coordinates(get_point(shortest_line(cells[cell_id].boundary, points(xy)), 0))
-        inward = xy - edges
-        moved = edges + .001 * inward / np.linalg.norm(inward, axis=1)[:, None]
-        shifted.extend((cell_id, gene, x, y) for gene, (x, y) in zip(genes, moved))
-
     # Every regular A cell gets a marker at a junction between its B and open
-    # arcs. These copies belong to both bands in either width comparison.
+    # arcs. These copies belong to both bands at a width of 3 µm.
     focal_ids = {cell_id for cell_id, label in labels.items() if label == "A"}
     rng = np.random.default_rng(17)
     for cell_id, regions in cell_regions(cells, focal_ids):
@@ -54,10 +37,10 @@ def synthetic_band_slice():
         assert contact_end.distance(open_end) < 1e-8
         edge = np.asarray(contact_end.coords[0])
         inward = np.asarray(cells[cell_id].centroid.coords[0]) - edge
-        position = edge + .001 * inward / np.linalg.norm(inward)
-        for x, y in position + rng.uniform(-.00015, .00015, size=(MARKER_COPIES, 2)):
-            shifted.append((cell_id, MARKER, x, y))
-    return cells, labels, shifted
+        position = edge + .7 * inward / np.linalg.norm(inward)
+        for x, y in position + rng.uniform(-.1, .1, size=(MARKER_COPIES, 2)):
+            transcripts.append((cell_id, MARKER, x, y))
+    return cells, labels, transcripts
 
 
 def check_overlap_atoms(table):
@@ -111,6 +94,7 @@ def compare(table, width_um, permutations, path):
         np.testing.assert_allclose(e.z[gene], a.z[gene], atol=.5)
     print(f"{width_um:g} um: {len(analytic) * len(table.genes)} triplets; {len(table.masks)} atoms; "
           f"{MARKER} z={a.z[gene]:.3f}/{e.z[gene]:.3f}, p={a.p[gene]:.4g}/{e.p[gene]:.4g}", flush=True)
+    print(f"Wrote {path}", flush=True)
 
 
 def main():
@@ -126,10 +110,10 @@ def main():
     write_viewer_files(folder, cells, labels, transcripts, [*GENES, MARKER])
     loaded_labels, _ = read_labels(folder)
     loaded_cells, _ = read_masks(folder, None, include_nuclei=False)
-    for width_um, name in ((3., "3um"), (.003, "3nm")):
-        table = count_transcripts(folder, loaded_cells, loaded_labels, 0, 20, band_width=width_um)
-        check_overlap_atoms(table)
-        compare(table, width_um, args.permutations, OUTPUT / f"all_triplets_{name}.csv")
+    width_um = 3.0
+    table = count_transcripts(folder, loaded_cells, loaded_labels, 0, 20, band_width=width_um)
+    check_overlap_atoms(table)
+    compare(table, width_um, args.permutations, OUTPUT / "all_triplets_3um.csv")
 
 
 if __name__ == "__main__":

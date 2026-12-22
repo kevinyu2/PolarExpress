@@ -18,8 +18,13 @@ def triplet_rows(table, pairs, alpha, *, q=None, report_all=False, significance=
         if not genes.size:
             continue
         observed, expected = pair.observed[genes], pair.expected[genes]
-        observed_cell = pair.observed_by_cell[:, genes].tocsc()
-        expected_cell = pair.expected_by_cell[:, genes].tocsc()
+        if pair.cell_count_loader is None:
+            observed_cell = pair.observed_by_cell[:, genes]
+            expected_cell = pair.expected_by_cell[:, genes]
+        else:
+            observed_cell, expected_cell = pair.cell_count_loader(genes)
+        observed_cell = observed_cell.tocsc()
+        expected_cell = expected_cell.tocsc()
         enrichment = ratio(observed, expected)
         for col, gene in enumerate(genes):
             triplet = [pair.focal, pair.neighbor, table.genes[gene]]
