@@ -1,0 +1,8 @@
+gene,source,target,m,mu
+Membrane,A,,1,
+Membrane,B,,1,
+Membrane,C,,1,
+Directional,A,B,,1
+Both,A,C,1,1
+Ordered,A,B,0.5,0.6
+Ordered,A,C,,0.8
