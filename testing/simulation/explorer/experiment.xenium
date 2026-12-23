@@ -1,0 +1,23 @@
+{
+  "major_version": 5,
+  "minor_version": 1,
+  "patch_version": 0,
+  "analysis_sw_version": "3.1.0",
+  "experiment_uuid": "64c36637-d187-4d45-b4b8-5ce5462d37db",
+  "analysis_uuid": "64c36637-d187-4d45-b4b8-5ce5462d37db",
+  "roi_uuid": "64c36637-d187-4d45-b4b8-5ce5462d37db",
+  "run_name": "PolarExpress simulation",
+  "region_name": "synthetic_xenium",
+  "num_cells": 125,
+  "pixel_size": 0.25,
+  "z_step_size": 1,
+  "panel_name": "Simulation",
+  "chemistry_version": "v2",
+  "images": {
+    "morphology_filepath": "morphology.ome.tif"
+  },
+  "xenium_explorer_files": {
+    "cells_zarr_filepath": "cells.zarr.zip",
+    "transcripts_zarr_filepath": "transcripts.zarr.zip"
+  }
+}
